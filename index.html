@@ -52,7 +52,7 @@
 <!-- 最初の画面で使う書体を先に取りにいく（900は見出し、400は本文） -->
 <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/noto-sans-jp-900.woff2?v=20260916e">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/noto-sans-jp-400.woff2?v=20260916e">
-<link rel="stylesheet" href="style.css?v=20260918a">
+<link rel="stylesheet" href="style.css?v=20261220a">
 <!-- ===== 構造化データ：事業所情報 =====
      検索エンジンに会社の基本情報を伝える。
      ここに書いてよいのは「画面に表示されている事実」だけ。
@@ -735,6 +735,14 @@
       通常<strong>1～2営業日以内</strong>にご連絡いたします。しつこい営業はいたしません。
     </p>
 
+    <!-- 営業お断りの案内（2026-12-20追加）。事業者からの営業・売り込みが多いため。
+         営業の方には「ご相談内容」で「営業・ご提案」を選んでもらい、工事のご相談と分けて受け取る。 -->
+    <div class="form-notice" role="note">
+      <p class="form-notice-title">営業・売り込みのご連絡について</p>
+      <p>このフォームは、<strong>住まいの工事に関するご相談専用</strong>です。営業・広告掲載・業務提携などのご提案には、原則としてご返信いたしません。<br>
+        ご提案をお送りになる場合は、「ご相談内容」で<strong>「営業・ご提案」</strong>をお選びください。</p>
+    </div>
+
     <!-- action と method は「JavaScriptが動かないときでも送信できる」ための保険です。
          JavaScript が動くときは、下のスクリプトが送信を横取りして、この画面のまま送ります。
          送信先を変えるときは、ここと下の FORM_ENDPOINT の両方を直してください。
@@ -749,7 +757,8 @@
           <label><input type="radio" name="type" value="お見積り依頼"> お見積り依頼</label>
           <label><input type="radio" name="type" value="OB点検・修理のご相談"> OB点検・修理のご相談</label>
           <label><input type="radio" name="type" value="採用・協力業者について"> 採用・協力業者について</label>
-          <label><input type="radio" name="type" value="ご相談・お問い合わせ"> ご相談・お問い合わせ</label>
+          <label><input type="radio" name="type" value="その他（工事・住まいのご相談）"> その他（工事・住まいのご相談）</label>
+          <label><input type="radio" name="type" value="営業・ご提案"> 営業・ご提案（ご返信はいたしません）</label>
         </div>
       </div>
 
@@ -804,9 +813,12 @@
       </div>
 
       <div class="form-row">
-        <label class="form-label" for="f-addr">ご住所（施工場所）</label>
+        <!-- 住所と建物種別は工事のご相談では必須（2026-12-20）。
+             「採用・協力業者について」「営業・ご提案」のときは、スクリプトが必須を外して「必須」の印を隠す。 -->
+        <label class="form-label" for="f-addr">ご住所（施工場所） <span class="req" data-work-req>必須</span></label>
         <div class="form-field">
-          <input type="text" id="f-addr" name="address" placeholder="例）福島県いわき市好間町〇〇" autocomplete="street-address">
+          <input type="text" id="f-addr" name="address" placeholder="例）福島県いわき市好間町〇〇" autocomplete="street-address" required data-work-req>
+          <p class="field-note">市町村まででも構いません。</p>
         </div>
       </div>
 
@@ -824,9 +836,9 @@
       </div>
 
       <div class="form-row">
-        <label class="form-label" for="f-building">建物種別</label>
+        <label class="form-label" for="f-building">建物種別 <span class="req" data-work-req>必須</span></label>
         <div class="form-field">
-          <select id="f-building" name="building">
+          <select id="f-building" name="building" required data-work-req>
             <option value="">選択してください</option>
             <option value="戸建て">戸建て</option>
             <option value="マンション・集合住宅">マンション・集合住宅</option>
@@ -892,6 +904,14 @@
         <div class="form-field">
           <textarea id="f-message" name="message" rows="5" placeholder="気になっている箇所、築年数、ご希望などをご記入ください。"></textarea>
         </div>
+      </div>
+
+      <!-- 営業目的でないことの確認。「営業・ご提案」を選んだときはスクリプトが隠して必須を外す。 -->
+      <div class="form-row form-row--consent" id="row-not-sales">
+        <label class="consent">
+          <input type="checkbox" id="f-not-sales" name="notSales" required>
+          <span>営業・広告・勧誘を目的とした送信ではありません <span class="req">必須</span></span>
+        </label>
       </div>
 
       <div class="form-row form-row--consent">
@@ -1234,6 +1254,37 @@
     // HTMLに novalidate と書かないのは、JavaScriptが動かない端末では
     // 標準のチェックに働いてもらうため。
     form.noValidate = true;
+
+    // ご相談内容に合わせて、必須の項目を切り替える（2026-12-20 営業対策）
+    //   工事のご相談 … 住所・建物種別が必須。「営業目的ではありません」の確認も必須
+    //   採用・協力業者 … 住所・建物種別は任意（確認は必須のまま）
+    //   営業・ご提案   … 住所・建物種別は任意。確認欄は隠す
+    // ※ラジオの value を変えるときは、ここの文字列も合わせて直すこと。
+    const NON_WORK_TYPES = ['採用・協力業者について', '営業・ご提案'];
+    const SALES_TYPE = '営業・ご提案';
+    const rowNotSales = document.getElementById('row-not-sales');
+    const notSales = document.getElementById('f-not-sales');
+    const selectedType = () => form.querySelector('input[name="type"]:checked')?.value || '';
+    const syncByType = () => {
+      const t = selectedType();
+      const isWork = !NON_WORK_TYPES.includes(t);
+      form.querySelectorAll('input[data-work-req], select[data-work-req]').forEach(el => {
+        el.required = isWork;
+        if (!isWork) el.closest('.form-row').classList.remove('has-error');
+      });
+      form.querySelectorAll('.req[data-work-req]').forEach(el => { el.hidden = !isWork; });
+      const isSales = (t === SALES_TYPE);
+      rowNotSales.hidden = isSales;
+      notSales.required = !isSales;
+      if (isSales) {
+        notSales.checked = false;
+        rowNotSales.classList.remove('has-error');
+      }
+    };
+    form.querySelectorAll('input[name="type"]').forEach(r => r.addEventListener('change', syncByType));
+    window.addEventListener('pageshow', syncByType); // 「戻る」で入力が復元されたときにも合わせる
+    syncByType();
+
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       formSuccess.hidden = true;
@@ -1261,6 +1312,7 @@
       const works = [...form.querySelectorAll('input[name="work"]:checked')].map(c => c.value);
       const type = form.querySelector('input[name="type"]:checked')?.value || '';
       const contactMethod = form.querySelector('input[name="contactMethod"]:checked')?.value || '';
+      const notSalesText = (type === SALES_TYPE) ? '（営業・ご提案として送信）' : '確認済み';
       const lines = [
         '【ご相談内容】' + type,
         '【お名前】' + g('name'),
@@ -1275,6 +1327,7 @@
         '【ご予算の目安】' + (g('budget') || '（未選択）'),
         '【ご希望の時期】' + (g('timing') || '（未選択）'),
         '【当サイトを知ったきっかけ】' + (g('source') || '（未選択）'),
+        '【営業目的でないことの確認】' + notSalesText,
         '【ご相談・ご要望】',
         g('message'),
         '',
@@ -1310,6 +1363,7 @@
           fd.append('ご予算の目安', g('budget') || '（未選択）');
           fd.append('ご希望の時期', g('timing') || '（未選択）');
           fd.append('当サイトを知ったきっかけ', g('source') || '（未選択）');
+          fd.append('営業目的でないことの確認', notSalesText);
           fd.append('ご相談・ご要望', g('message'));
           // ※SSGformでは件名・返信先は管理画面で設定するため、_subject や _replyto は送りません。
           //   自動応答メールの宛先は、上の「メールアドレス」欄から自動的に判定されます。
@@ -1331,6 +1385,7 @@
             kikkake: g('source') || '（未選択）'
           });
           form.reset();
+          syncByType(); // 選択肢が初期値に戻るので、必須の切り替えも戻す
           formError.hidden = true;
           formSuccess.hidden = false;
           formSuccess.scrollIntoView({ behavior: 'smooth', block: 'center' });
